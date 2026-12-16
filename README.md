@@ -33,6 +33,7 @@ pnpm run typecheck
 | GET | `/products?category=` | เมนูทั้งหมด (รูป/ลิงก์เป็น URL เต็มของเว็บ) |
 | GET | `/search?q=&limit=` | ค้นเมนูจากชื่อ/หมวด — ทุกคำต้องเจอ · ชื่อขึ้นต้นด้วยคำค้นมาก่อน |
 | POST | `/orders` | ส่งออเดอร์ (ด้านล่าง) |
+| GET | `/export/orders?since=&after_id=&limit=&status=` | ระบบภายในดึงออเดอร์ไปซิงค์ (ต้องมี `ORDERS_EXPORT_TOKEN` · ดู "ระบบภายในดึงออเดอร์") |
 | GET | `/back/orders?date=&status=&q=` | รายการออเดอร์ (ค่าเริ่มต้น = วันนี้ · `date=all` ทุกวัน · `q` = เบอร์/ชื่อ/เลขออเดอร์) |
 | GET | `/back/orders/<ref>` | รายละเอียด + ประวัติสถานะ |
 | POST | `/back/orders/<ref>/status` | เปลี่ยนสถานะ (ฟอร์มในหน้ารายละเอียด) |
@@ -146,6 +147,15 @@ pnpm run typecheck
 - ตั้งค่าตอน deploy: `pnpm exec wrangler secret put EXPORT_TOKEN` · `pnpm exec wrangler secret put DEPLOY_HOOK_URL`
 - **`PRICE_SOURCE` คง `"catalog"` ไว้** — catalog.js ถูก build จากหลังบ้านแล้ว ⇒ ราคาออเดอร์ = ราคาบนหน้าเว็บที่ลูกค้าเห็นเสมอ (ถ้าเปลี่ยนเป็น `"d1"` แก้ราคาแล้วยังไม่กดอัปเดตหน้าเว็บ ลูกค้าจะเห็นราคาหนึ่ง หลังบ้านคิดอีกราคา)
 
+## ระบบภายในดึงออเดอร์ /export/orders
+- `GET /export/orders` (ต้องมี `Authorization: Bearer <ORDERS_EXPORT_TOKEN>`) — ออเดอร์ใหม่/ที่เปลี่ยน + รายการสินค้า เป็น JSON (server-to-server ไม่มี CORS · อ่านอย่างเดียว) — `src/export-orders.ts`
+- **token แยกจาก `EXPORT_TOKEN`** เพราะมีข้อมูลส่วนบุคคล (ชื่อ เบอร์ ที่อยู่ พิกัด) · ไม่ตั้ง = 503 (ปิด) · ตั้ง: `pnpm exec wrangler secret put ORDERS_EXPORT_TOKEN`
+- อยู่นอก `/back*` ⇒ ตั้ง Cloudflare Access ทีหลังไม่กระทบ
+- ไล่ด้วย cursor `(updated_at, id)`: ส่ง `next.since` + `next.after_id` ที่ได้กลับไปรอบถัดไปจน `has_more = false` · เปลี่ยนสถานะ (เช่นยกเลิก) = `updated_at` ขยับ ⇒ ออเดอร์นั้นกลับมาอีกรอบ
+- ไม่ส่ง `since` = ออเดอร์ที่สร้างใน 7 วันล่าสุด (ซิงค์ครั้งแรก) · `limit` 1–500 (ค่าเริ่มต้น 100) · `status=new,confirmed` กรองได้ · ค่าผิดรูป = 400
+- เงินเป็นบาท: `total` = ค่าสินค้า (ยังไม่รวมค่าส่ง) · `grand_total` = ยอดสุทธิ (`null` = ยังไม่รู้) · `items[].code_number` = รหัส DEPS ของหลังบ้าน
+- migration 0016 เพิ่ม index `orders (updated_at, id)` → `pnpm run db:migrate:remote` ก่อน deploy
+
 ## Sitemap /back/sitemap
 - อัปโหลด `sitemap.xml` แทนไฟล์ static ของเว็บ · เก็บใน D1 ตาราง `site_sitemap` (migration 0015 · แถวเดียว อัปโหลดใหม่ = ทับ) · ปุ่ม "ลบ" = กลับไปใช้ไฟล์เดิม
 - ตรวจก่อนเก็บ (`src/sitemap.ts`): XML ถูกรูป (บอกบรรทัดที่ผิด) · UTF-8 ≤ 1 MB · ไม่รับ `<!DOCTYPE>` · `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` · ทุก `<loc>` เป็น URL เต็มบน `SITE_ORIGIN` · `lastmod`/`changefreq`/`priority` ถูกรูป · ≤ 50,000 URL
@@ -180,6 +190,7 @@ src/admin-login.ts / admin-session.ts  หน้า /back/login · /back/logout 
 src/html.ts        แม่แบบ HTML ที่ escape ให้
 src/media.ts       รูปอัปโหลด: ตรวจไฟล์ · R2 · เสิร์ฟ /media
 src/export.ts      GET /export/products สำหรับ build หน้าเว็บ
+src/export-orders.ts  GET /export/orders ให้ระบบภายในดึงออเดอร์ไปซิงค์
 src/admin-sitemap.ts / sitemap.ts  หน้าหลังบ้าน: Sitemap + GET /sitemap.xml / ตรวจ XML + sitemap (ฟังก์ชันล้วน)
 src/admin-promotions.ts  หน้าหลังบ้าน: Promotion
 src/admin-promotion-rules.ts  หน้าหลังบ้าน: Promotion Rule

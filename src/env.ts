@@ -32,6 +32,8 @@ export interface Env {
   ADMIN_LOGIN_LIMITER?: RateLimiter;
   /** secret: token ที่ build หน้าเว็บใช้เรียก /export/products · ไม่ตั้ง = ปิด export */
   EXPORT_TOKEN?: string;
+  /** secret: token ที่ระบบภายในใช้ดึงออเดอร์ (/export/orders) · มีข้อมูลส่วนบุคคล ⇒ แยกจาก EXPORT_TOKEN · ไม่ตั้ง = ปิด */
+  ORDERS_EXPORT_TOKEN?: string;
   /** secret: deploy hook ของ wakana-site (Workers Builds) — ปุ่ม "อัปเดตหน้าเว็บ" ในหลังบ้านเรียก URL นี้ · ไม่ตั้ง = ปุ่มบอกวิธี build เอง */
   DEPLOY_HOOK_URL?: string;
 }

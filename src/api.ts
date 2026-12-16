@@ -6,6 +6,7 @@ import { insertContact } from './contact-db.ts';
 import { insertOrder } from './db.ts';
 import { mediaKeyFromPath } from './media.ts';
 import { handleExport } from './export.ts';
+import { handleExportOrders } from './export-orders.ts';
 import { serveSitemap } from './admin-sitemap.ts';
 import type { Env } from './env.ts';
 import { allowedOrigins, corsHeaders, json, preflight } from './http.ts';
@@ -154,6 +155,7 @@ export async function handleApi(request: Request, env: Env, url: URL, path: stri
 
   // สำหรับ build หน้าเว็บ (server-to-server) — ไม่ส่ง CORS
   if (path === '/export/products') return handleExport(request, env, url);
+  if (path === '/export/orders') return handleExportOrders(request, env, url);
   // เว็บ (wakana-site src/worker.js) ส่ง /sitemap.xml มาที่นี่ · 404 = ยังไม่อัปโหลด → เว็บใช้ไฟล์ static เดิม
   if (path === '/sitemap.xml') return serveSitemap(env);
 

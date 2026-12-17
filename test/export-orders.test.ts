@@ -11,9 +11,14 @@ const subtle = crypto.subtle as unknown as { timingSafeEqual?: (a: ArrayBuffer, 
 subtle.timingSafeEqual ??= (a, b) => timingSafeEqual(new Uint8Array(a), new Uint8Array(b));
 
 // D1 จำลองด้วย node:sqlite — พอสำหรับ prepare().bind().all() ที่ export-orders ใช้
+// D1 จริงรับ bound parameter ได้ไม่เกิน 100 ตัวต่อ query (SQLite ในเครื่องรับได้มากกว่า) ⇒ บังคับให้เหมือนกัน
+const D1_MAX_PARAMS = 100;
 function fakeD1(sqlite: DatabaseSync): D1Database {
   const stmt = (sql: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => stmt(sql, a),
+    bind: (...a: unknown[]) => {
+      if (a.length > D1_MAX_PARAMS) throw new Error(`D1_ERROR: too many SQL variables (${a.length})`);
+      return stmt(sql, a);
+    },
     all: async () => ({ results: sqlite.prepare(sql).all(...(args as never[])), success: true, meta: {} }),
   });
   return { prepare: (sql: string) => stmt(sql) } as unknown as D1Database;
@@ -136,6 +141,19 @@ test('cursor: updated_at เท่ากันข้ามขอบหน้า 
   const empty = await call(env(), qs);
   assert.equal(empty.body.count, 0);
   assert.deepEqual(empty.body.next, { since: '2026-12-16T09:31:00.000Z', after_id: 6 });
+});
+
+test('เกิน 100 ออเดอร์ต่อหน้า (limit=500) → ได้ครบพร้อมรายการสินค้า ไม่ชนเพดาน parameter ของ D1', async () => {
+  const { addOrder, addItem, env } = setup();
+  for (let id = 1; id <= MAX_LIMIT + 1; id++) {
+    addOrder(id, 'new', '2026-12-16T09:00:00.000Z');
+    addItem(id, 1, String(id), 20000, 1);
+  }
+  const r = await call(env(), `?since=2026-12-16T08:00:00.000Z&limit=${MAX_LIMIT}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.count, MAX_LIMIT);
+  assert.equal(r.body.has_more, true);
+  assert.ok(r.body.orders.every((o: any) => o.items.length === 1 && o.items[0].product_id === String(o.id)));
 });
 
 test('เปลี่ยนสถานะ (updated_at ขยับ) → ออเดอร์กลับมาในรอบถัดไป · กรอง status ได้', async () => {

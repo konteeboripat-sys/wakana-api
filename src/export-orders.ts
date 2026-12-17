@@ -202,13 +202,13 @@ export async function exportOrders(db: D1Database, q: ExportOrdersQuery, now = D
 
   const itemsByOrder = new Map<number, ItemRow[]>();
   if (page.length) {
-    const ids = page.map((o) => o.id);
+    // ส่งรหัสเป็น JSON ค่าเดียว — D1 รับ bound parameter ได้ไม่เกิน 100 ตัวต่อ query แต่หน้าหนึ่งมีได้ถึง MAX_LIMIT ออเดอร์
     const items = await db
       .prepare(
         `SELECT order_id, line_no, product_id, name, category, unit_price_satang, qty
-         FROM order_items WHERE order_id IN (${ids.map(() => '?').join(', ')}) ORDER BY order_id, line_no`,
+         FROM order_items WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY order_id, line_no`,
       )
-      .bind(...ids)
+      .bind(JSON.stringify(page.map((o) => o.id)))
       .all<ItemRow>();
     for (const it of items.results ?? []) {
       const list = itemsByOrder.get(it.order_id);
